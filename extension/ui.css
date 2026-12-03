@@ -1,0 +1,327 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #202b25;
+  background: #f6f7f2;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.popup {
+  width: 360px;
+  font-size: 13px;
+}
+
+main {
+  margin: auto;
+  padding: 24px;
+}
+
+.results main {
+  max-width: 840px;
+  padding: 40px 28px 64px;
+}
+
+header, .actions, .pair, .facts, nav, footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid #cdd3c8;
+  font-size: 14px;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  background: #254833;
+  color: white;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 18px;
+}
+
+h1, h2, h3, p {
+  margin: 0;
+}
+
+h1 {
+  font-family: Georgia, serif;
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 500;
+  margin: 18px 0 8px;
+}
+
+.results h1 {
+  font-size: clamp(34px, 6vw, 54px);
+  margin: 2px 0 20px;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+h3 {
+  font-size: 22px;
+  line-height: 1.25;
+  margin: 3px 0 5px;
+}
+
+.intro, .hint, .meta, .reasons, #counts, #checks {
+  color: #526053;
+}
+
+.intro {
+  margin-bottom: 16px;
+}
+
+label, legend {
+  display: block;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+small {
+  font-weight: 400;
+}
+
+input, textarea {
+  width: 100%;
+  padding: 9px 10px;
+  margin-top: 4px;
+  border: 1px solid #aab6a7;
+  border-radius: 5px;
+  font: inherit;
+  background: #fff;
+  color: inherit;
+}
+
+textarea {
+  resize: vertical;
+}
+
+:focus-visible {
+  outline: 3px solid #397347;
+  outline-offset: 2px;
+}
+
+fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.pair label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 400;
+}
+
+details {
+  margin: 12px 0;
+  border-block: 1px solid #cdd3c8;
+}
+
+summary {
+  padding: 10px 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.fields {
+  display: grid;
+  gap: 12px;
+  padding: 2px 0 14px;
+}
+
+.hint {
+  font-size: 12px;
+  margin-top: -8px;
+}
+
+button, .apply {
+  display: inline-block;
+  border: 1px solid #aab6a7;
+  border-radius: 6px;
+  background: white;
+  padding: 7px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: #264a32;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+button:hover, .apply:hover {
+  background: #e1eadf;
+}
+
+button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.primary, .apply {
+  background: #284e36;
+  color: white;
+  border-color: #284e36;
+}
+
+.primary:hover, .apply:hover {
+  background: #183821;
+}
+
+.popup .primary {
+  width: 100%;
+}
+
+footer {
+  flex-wrap: wrap;
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid #cdd3c8;
+}
+
+footer button {
+  border: 0;
+  padding: 4px 0;
+  background: transparent;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#message:not(:empty) {
+  margin-top: 10px;
+}
+
+#active, .summary {
+  padding: 14px;
+  border: 1px solid #bfcebf;
+  background: #e8eee4;
+  border-radius: 8px;
+}
+
+#active {
+  margin-top: 16px;
+}
+
+#active h2 {
+  font-size: 15px;
+}
+
+.actions, #retry {
+  margin-top: 10px;
+}
+
+.eyebrow {
+  margin-top: 32px;
+  color: #526053;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.summary {
+  font-variant-numeric: tabular-nums;
+}
+
+nav {
+  margin: 24px 0 20px;
+  flex-wrap: wrap;
+}
+
+nav [aria-pressed=true] {
+  border-color: #284e36;
+  background: #284e36;
+  color: white;
+}
+
+.group {
+  margin: 20px 0 28px;
+}
+
+article {
+  position: relative;
+  border: 1px solid #cdd3c8;
+  border-radius: 8px;
+  margin-top: 10px;
+  padding: 18px 100px 18px 18px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.company {
+  font-weight: 600;
+  color: #365a40;
+}
+
+.meta, .reasons, .facts {
+  font-size: 13px;
+}
+
+.facts {
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 6px;
+}
+
+.facts span {
+  background: #f0f3ed;
+  border-radius: 4px;
+  padding: 3px 7px;
+}
+
+.reasons {
+  margin-top: 8px;
+}
+
+.apply {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+}
+
+.empty {
+  padding: 24px;
+  border: 1px dashed #aab6a7;
+  border-radius: 8px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media(max-width:520px) {
+  .results main {
+    padding: 20px 16px 40px;
+  }
+
+  article {
+    padding: 16px;
+  }
+
+  .apply {
+    position: static;
+    margin-top: 12px;
+  }
+}

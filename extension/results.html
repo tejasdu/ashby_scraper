@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Ashby Job Shortlist</title>
+    <link rel="stylesheet" href="ui.css">
+  </head>
+  <body class="results">
+    <main>
+      <header>
+        <span class="mark" aria-hidden="true">↗</span>
+        <strong>Ashby Job Shortlist</strong>
+      </header>
+      <div class="heading">
+        <div>
+          <p class="eyebrow">Search shortlist</p>
+          <h1 id="title">Loading shortlist…</h1>
+        </div>
+      </div>
+      <section class="summary">
+        <strong id="progress"></strong>
+        <p id="checks" aria-live="polite"></p>
+        <button id="retry" hidden>Retry failed checks</button>
+      </section>
+      <form id="filters">
+        <details>
+          <summary>Search preferences</summary>
+          <div class="fields">
+            <label>
+              Posted within (days)
+              <input id="days" type="number" min="1" step="1" required value="30">
+            </label>
+            <fieldset>
+              <legend>Preferred annual base pay (USD)</legend>
+              <div class="pair">
+                <label>
+                  Minimum
+                  <input id="minPay" type="number" min="0" required value="75000">
+                </label>
+                <label>
+                  Maximum
+                  <input id="maxPay" type="number" min="0" required value="100000">
+                </label>
+              </div>
+            </fieldset>
+            <label>
+              Resume text <small>(optional)</small>
+              <textarea id="resume" rows="3" maxlength="200000" placeholder="Paste resume text to rank by matching skills"></textarea>
+            </label>
+            <p class="hint">Resume text stays in this Chrome profile.</p>
+            <button class="primary" id="update">Update shortlist</button>
+          </div>
+        </details>
+      </form>
+      <nav aria-label="Shortlist views">
+        <button id="new" aria-pressed="true">New and updated</button>
+        <button id="all" aria-pressed="false">All matches</button>
+      </nav>
+      <div id="rows"></div>
+      <footer>
+        <button id="clearResume">Clear resume</button>
+        <button id="clearHistory">Clear history</button>
+      </footer>
+      <p role="status" id="message"></p>
+    </main>
+    <script type="module" src="results.mjs"></script>
+  </body>
+</html>
