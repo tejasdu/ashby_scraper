@@ -23,10 +23,19 @@ async function main() {
     }))
     await worker.evaluate(jobs => {
       const gate = new Promise(resolve => globalThis.allowBoard = resolve)
-      globalThis.fetch = async () => { await gate; return Response.json({jobs}) }
+      globalThis.fetch = async input => {
+        const url = new URL(input)
+        if (url.origin === 'https://www.google.com' && url.pathname === '/goto') {
+          if (url.searchParams.has('gsessionid')) throw Error('The session ID should not be forwarded')
+          return {ok:true, url:jobs[1].jobUrl}
+        }
+        await gate
+        return Response.json({jobs})
+      }
     }, jobs)
     await context.route('https://www.google.com/search**', route => route.fulfill({
-      contentType:'text/html', body:'<main id="search">'+jobs.map(job=>'<a href="'+job.jobUrl+'">'+job.title+'</a>').join(' ')+'</main>'
+      contentType:'text/html', body:'<main id="search"><a href="'+jobs[0].jobUrl+'">'+jobs[0].title+'</a> '
+        +'<a href="/goto?url=fixture_google_redirect&amp;gsessionid=unused"><h3>'+jobs[1].title+'</h3><cite>https://jobs.ashbyhq.com › example</cite></a></main>'
     }))
     const popup = await context.newPage()
     await popup.goto(base+'/popup.html').catch(()=>{})

@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Ashby Job Shortlist",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Collect Ashby postings from Google results you visit and check them against your preferences.",
   "permissions": ["storage", "alarms"],
-  "host_permissions": ["https://api.ashbyhq.com/*"],
+  "host_permissions": ["https://api.ashbyhq.com/*", "https://jobs.ashbyhq.com/*", "https://www.google.com/goto*"],
   "background": {"service_worker": "background.mjs", "type": "module"},
   "action": {"default_popup": "popup.html"},
   "content_scripts": [{"matches": ["https://www.google.com/search*"], "js": ["content.js"], "run_at": "document_idle"}]

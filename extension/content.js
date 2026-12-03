@@ -42,6 +42,8 @@
       if (!anchor.getClientRects().length || getComputedStyle(anchor).visibility==='hidden') continue
       const url=new URL(anchor.href,location.href)
       if (url.origin===location.origin && url.pathname==='/url') links.push(url.searchParams.get('q') || url.searchParams.get('url'))
+      else if (url.origin===location.origin && url.pathname==='/goto' && anchor.querySelector('h3')
+        && /https:\/\/jobs\.ashbyhq\.com(?=$|[\s/›])/i.test(anchor.innerText)) links.push(url.href)
       else if (url.origin==='https://jobs.ashbyhq.com') links.push(url.href)
     }
     return links
@@ -53,7 +55,13 @@
       const state=await send('collectPage',{links:resultLinks()})
       counts(state)
       if (state.phase==='finished') done()
-      else status.textContent='Page '+state.pageNumber+' saved · '+state.newLinks+' new links. Ready for the next page.'
+      else {
+        status.textContent='Page '+state.pageNumber+' saved · '+state.newLinks+' new links. Ready for the next page.'
+        if (state.unresolved) {
+          status.textContent+=' '+state.unresolved+' Google links could not be opened.'
+          retry.hidden=false
+        }
+      }
     } catch(error) {
       status.textContent=error.message
       retry.hidden=false

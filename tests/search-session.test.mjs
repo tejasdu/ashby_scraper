@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createRun, collectPage, readBoard, pageCounts} from '../extension/lib/search-session.mjs'
+import {createRun, collectPage, readBoard, pageCounts, resolveSearchLinks} from '../extension/lib/search-session.mjs'
 import {checkPosting, shortlistRow} from '../extension/lib/history.mjs'
 import {parseAshbyLink} from '../extension/lib/postings.mjs'
 const settings = {role:'Data Analyst',days:30,minPay:75000,maxPay:100000,resume:''}
@@ -38,6 +38,25 @@ test('a failed board is unresolved and does not invalidate another board',async(
   const checks=await Promise.allSettled(['bad','good'].map(board=>readBoard(board,fetchBoard)))
   assert.deepEqual(checks.map(check=>check.status),['rejected','fulfilled'])
   assert.equal(checks[1].value.size,0)
+})
+test('Google redirects resolve only to valid Ashby postings and report failures', async () => {
+  const calls = []
+  const fetchRedirect = async (url, options) => {
+    calls.push(url)
+    assert.equal(options.credentials, 'omit')
+    if (url.endsWith('valid_token')) return {ok:true, url:link(2)}
+    return {ok:true, url:'https://example.com/' }
+  }
+  const result = await resolveSearchLinks([
+    link(1),
+    'https://www.google.com/goto?url=valid_token&gsessionid=unneeded',
+    'https://www.google.com/goto?url=valid_token',
+    'https://www.google.com/goto?url=unrelated',
+    'https://example.com/goto?url=ignored',
+    'https://www.google.com/goto?url=https%3A%2F%2Fexample.com',
+  ], fetchRedirect)
+  assert.deepEqual(calls, ['https://www.google.com/goto?url=valid_token', 'https://www.google.com/goto?url=unrelated'])
+  assert.deepEqual(result, {links:[link(1),link(2)], unresolved:1})
 })
 test('saved facts survive failures, are reused unchanged, and updated or removed on success',async()=>{
   const identity=parseAshbyLink(link(2))

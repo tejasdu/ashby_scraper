@@ -1,4 +1,4 @@
-import {createRun, collectPage, pageCounts, pageOffset, readBoard, defaults, validateSettings} from './lib/search-session.mjs'
+import {createRun, collectPage, pageCounts, pageOffset, readBoard, resolveSearchLinks, defaults, validateSettings} from './lib/search-session.mjs'
 import {checkPosting, shortlistRow, read, write, clearDatabase, allKeys, textDigest} from './lib/history.mjs'
 
 const storage = chrome.storage.local
@@ -159,7 +159,12 @@ async function command(message,sender) {
     pageOffset(run,sender.tab?.id,message.pageUrl)
     if (type==='pageStatus') return pageCounts(run)
     if (type==='finish') run.phase='finished'
-    const counts=type==='collectPage'?collectPage(run,sender.tab.id,message.pageUrl,message.links):pageCounts(run)
+    let counts=pageCounts(run)
+    if (type==='collectPage' && run.phase==='collecting') {
+      const {links,unresolved}=await resolveSearchLinks(message.links)
+      if (!links.length && unresolved) throw Error('Google links could not be opened. Retry this page before continuing.')
+      counts={...collectPage(run,sender.tab.id,message.pageUrl,links),unresolved}
+    }
     await save(run)
     await enqueue(run)
     await openResults(run)

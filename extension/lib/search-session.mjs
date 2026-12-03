@@ -52,6 +52,45 @@ export function collectPage(run, tabId, url, links) {
   return {...pageCounts(run),newLinks,pageNumber:run.pages.indexOf(offset)+1}
 }
 
+export async function resolveSearchLinks(links, fetcher = fetch) {
+  const direct = []
+  const redirects = new Set()
+  for (const link of links) {
+    const posting = parseAshbyLink(link)
+    if (posting) {
+      direct.push(posting.url)
+      continue
+    }
+    if (typeof link !== 'string') continue
+    const target = URL.parse(link)
+    if (target?.origin !== 'https://www.google.com' || target.pathname !== '/goto') continue
+    const token = target.searchParams.get('url')
+    if (/^[A-Za-z0-9_-]{1,2048}$/.test(token ?? '')) redirects.add(token)
+  }
+
+  const tokens = [...redirects].slice(0, 100)
+  const signal = AbortSignal.timeout(12000)
+  let unresolved = 0
+  for (let offset = 0; offset < tokens.length; offset += 5) {
+    const results = await Promise.all(tokens.slice(offset, offset + 5).map(async token => {
+      try {
+        const response = await fetcher('https://www.google.com/goto?url=' + token, {
+          credentials:'omit', referrerPolicy:'no-referrer', redirect:'follow', signal,
+        })
+        response.body?.cancel().catch(() => {})
+        return response.ok ? parseAshbyLink(response.url) : null
+      } catch {
+        return null
+      }
+    }))
+    for (const posting of results) {
+      if (posting) direct.push(posting.url)
+      else unresolved++
+    }
+  }
+  return {links:direct, unresolved}
+}
+
 export async function readBoard(board, fetcher = fetch) {
   if (!/^[\w-]+$/.test(board)) throw Error('Invalid board name.')
   const response = await fetcher('https://api.ashbyhq.com/posting-api/job-board/'+encodeURIComponent(board)+'?includeCompensation=true',{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)})

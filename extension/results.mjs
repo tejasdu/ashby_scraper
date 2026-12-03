@@ -44,7 +44,7 @@ function render() {
   $('new').setAttribute('aria-pressed',String(!all))
   $('all').setAttribute('aria-pressed',String(all))
   const rows = all ? s.allMatches : s.newUpdated
-  const key = JSON.stringify([rows,all,s.allMatches.length,s.pending])
+  const key = JSON.stringify([rows,all,s.allMatches.length,s.pending,s.collected])
   if (previous === key) return
   previous = key
   const content = document.createDocumentFragment()
@@ -56,7 +56,12 @@ function render() {
       content.append(section)
     }
   }
-  if (!rows.length) content.append(element('p',s.pending?'Checking collected postings…':s.allMatches.length?'No new or updated postings.':'No matching postings.','empty'))
+  if (!rows.length) {
+    const message = s.pending ? 'Checking collected postings…'
+      : s.runId && !s.collected ? 'No Ashby links collected. No postings were checked.'
+      : s.allMatches.length ? 'No new or updated postings.' : 'No matching postings.'
+    content.append(element('p',message,'empty'))
+  }
   $('rows').replaceChildren(content)
 }
 async function refresh() {
