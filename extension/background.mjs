@@ -129,7 +129,7 @@ async function nextBrightDataPage() {
   const run = await current()
   if (run?.source !== 'brightData' || run.phase !== 'collecting') return
   const {brightData} = await storage.get('brightData')
-  if (!brightData || run.searchAttempts !== run.pages.length || run.searchAttempts >= googlePageLimit) {
+  if (!brightData || run.searchAttempts !== run.pages.length) {
     run.searchError = brightData
       ? 'Chrome interrupted the Bright Data request. Start a new search to try again.'
       : 'Bright Data settings were cleared. Enter a key and zone to start again.'
@@ -138,9 +138,10 @@ async function nextBrightDataPage() {
     await openResults(run)
     return
   }
-  const page = run.searchAttempts++
+  const page = run.pages.length
+  run.searchAttempts++
   await save(run)
-  return {runId:run.id, page, query:run.query, credentials:brightData}
+  return {runId:run.id, page, query:run.query, credentials:{...brightData,nextPageUrl:run.nextPageUrl}}
 }
 async function discoverBrightData() {
   while (true) {
@@ -161,7 +162,11 @@ async function discoverBrightData() {
         run.phase = 'finished'
       } else {
         addPage(run,request.page*10,result.links)
-        if (result.exhausted) run.phase = 'finished'
+        run.nextPageUrl = result.nextPageUrl
+        run.googleResults ??= []
+        run.googleResults.push({page:request.page+1,results:result.results ?? [],queryReported:result.queryReported})
+        if (result.searchError) run.searchError = result.searchError
+        if (result.exhausted || run.searchAttempts >= googlePageLimit) run.phase = 'finished'
       }
       await save(run)
       await enqueue(run)
@@ -178,8 +183,32 @@ async function snapshot(run,withRows=false) {
   if (!run) return {phase:'idle',runId:null,settings,pages:0,collected:0,checked:0,pending:0,failed:0,incomplete:0,allMatches:[],newUpdated:[]}
   const status={runId:run.id,settings:await runSettings(run),source:run.source,searchError:run.searchError,...pageCounts(run)}
   if (withRows) {
-    const entries=await Promise.all(Object.keys(run.items).map(key=>read('rows',[run.id,key])))
-    status.allMatches=entries.map(entry=>entry?.row).filter(visible).sort((a,b)=>b.score-a.score || a.title.localeCompare(b.title) || a.key.localeCompare(b.key))
+    const items = Object.values(run.items)
+    const entries=await Promise.all(items.map(({key})=>read('rows',[run.id,key])))
+    const inferredOnly = new Set()
+    if (run.googleResults) {
+      const exactUrls = new Set(run.googleResults.flatMap(page=>page.results)
+        .filter(result=>result.url && !result.matchedByTitle).map(result=>result.url.toLowerCase()))
+      const checks = Object.fromEntries(items.map((item,index)=>[item.url.toLowerCase(),{
+        status:item.status,
+        publishedAt:entries[index]?.row?.publishedAt,
+        missing:item.status==='checked' && entries[index]?.row === null,
+      }]))
+      status.googleResults = run.googleResults.map(({page,results,queryReported})=>({
+        page,queryReported,
+        results:results.map(result=>{
+          if (result.matchedByTitle && result.url) {
+            const url = result.url.toLowerCase()
+            if (!exactUrls.has(url)) inferredOnly.add(url)
+            return {title:result.title,problem:'Exact posting URL was unavailable in the Google result'}
+          }
+          return {...result,check:result.url ? checks[result.url.toLowerCase()] : undefined}
+        }),
+      }))
+      status.googleQuery = run.query
+    }
+    status.allMatches=entries.map((entry,index)=>inferredOnly.has(items[index].url.toLowerCase()) ? null : entry?.row)
+      .filter(visible).sort((a,b)=>b.score-a.score || a.title.localeCompare(b.title) || a.key.localeCompare(b.key))
     status.newUpdated=status.allMatches.filter(row=>row.change!=='Unchanged')
   }
   return status
@@ -201,7 +230,8 @@ async function reevaluate(run,settings) {
 }
 async function command(message,sender) {
   const {type,runId}=message
-  const trusted=sender.url===own+'popup.html' || sender.url?.split('?')[0]===own+'results.html'
+  const senderPage=sender.url?.split(/[?#]/,1)[0]
+  const trusted=senderPage===own+'popup.html' || senderPage===own+'results.html'
   if (!trusted) {
     if (!['pageStatus','collectPage','finish'].includes(type) || sender.frameId!==0) throw Error('Unregistered search page.')
     const run=await current()

@@ -28,6 +28,44 @@ function card(row) {
   }
   return article
 }
+let previousSources = ''
+function renderSourceResults(query, pages = []) {
+  $('sourceResults').hidden = !pages.length
+  const signature = JSON.stringify([query,pages])
+  if (previousSources === signature) return
+  previousSources = signature
+  $('sourcePages').replaceChildren(element('p','Query sent · '+query), ...pages.map(({page,results,queryReported}) => {
+    const section = element('section','')
+    const list = element('ol','')
+    section.append(element('h3','Google page '+page))
+    if (queryReported) section.append(element('p','Query reported by Bright Data · '+queryReported))
+    section.append(list)
+    for (const result of results) {
+      const item = element('li','')
+      const title = result.title || result.url || 'Untitled result'
+      if (result.url) {
+        const link = element('a',title)
+        link.href = result.url
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        item.append(link)
+      } else item.append(title)
+      const check = result.check
+      let status = result.problem || 'Exact Ashby posting URL unavailable in result'
+      if (result.url) {
+        if (check?.publishedAt) status = 'Checked · Published '+check.publishedAt.slice(0,10)
+        else if (check?.missing) status = 'Posting missing from the Ashby board'
+        else if (check?.status === 'failed') status = 'Ashby board check failed'
+        else if (check?.status === 'incomplete') status = 'Publication date unavailable'
+        else if (check?.status === 'pending') status = 'Waiting for Ashby check'
+        else status = 'Posting not queued'
+      }
+      item.append(' · '+status)
+      list.append(item)
+    }
+    return section
+  }))
+}
 function render() {
   const s = snapshot
   $('title').textContent = s.runId ? s.settings.role : 'Search unavailable'
@@ -40,6 +78,7 @@ function render() {
   if (s.failed) notes.push(s.failed+' failed checks')
   if (s.incomplete) notes.push(s.incomplete+' postings with incomplete data')
   $('checks').textContent = notes.join(' · ')
+  renderSourceResults(s.googleQuery,s.googleResults)
   $('retry').hidden = !s.failed
   $('filters').hidden = !s.runId
   $('new').textContent = 'New and updated ('+s.newUpdated.length+')'

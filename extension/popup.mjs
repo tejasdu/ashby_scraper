@@ -20,12 +20,11 @@ async function refresh() {
   $('finish').hidden = !collecting
   $('open').hidden = collecting && s.source !== 'brightData'
 }
-fill((await send('getSettings')).settings)
-await refreshBrightData()
 $('source').addEventListener('change',updateSource)
 updateSource()
 $('search').addEventListener('submit',async event => {
   event.preventDefault()
+  if ($('start').disabled) return
   $('start').disabled = true
   try {
     const source = $('source').value
@@ -48,4 +47,12 @@ action('resumeSearch',()=>send('resumeSearch',{runId}))
 action('finish',async ()=>{ await send('finish',{runId}); await refresh() })
 action('open',()=>chrome.tabs.create({url:chrome.runtime.getURL('results.html?runId='+encodeURIComponent(runId))}))
 privacy(refresh)
-poll(refresh)
+try {
+  fill((await send('getSettings')).settings)
+  await refreshBrightData()
+  $('start').disabled = false
+  poll(refresh)
+} catch (error) {
+  report(['Unknown command.','Unregistered search page.'].includes(error.message)
+    ? Error('Reload Ashby Job Shortlist in chrome://extensions, then reopen the popup.') : error)
+}
