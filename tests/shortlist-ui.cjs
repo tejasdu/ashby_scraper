@@ -23,7 +23,18 @@ async function main() {
     }))
     await worker.evaluate(jobs => {
       const gate = new Promise(resolve => globalThis.allowBoard = resolve)
-      globalThis.fetch = async () => { await gate; return Response.json({jobs}) }
+      globalThis.brightRequests = []
+      globalThis.fetch = async (input, init) => {
+        if (input === 'https://api.brightdata.com/request') {
+          const {zone,url} = JSON.parse(init.body)
+          const params = new URL(url).searchParams
+          brightRequests.push({zone,offset:params.get('start'),query:params.get('q'),authorized:init.headers.Authorization==='Bearer mock-key'})
+          if (zone === 'quota_test' && params.get('start') === '10') return new Response('',{status:429})
+          return Response.json({organic:jobs.map(job=>({link:job.jobUrl}))})
+        }
+        await gate
+        return Response.json({jobs})
+      }
     }, jobs)
     await context.route('https://www.google.com/search**', route => route.fulfill({
       contentType:'text/html', body:'<main id="search">'+jobs.map(job=>'<a href="'+job.jobUrl+'">'+job.title+'</a>').join(' ')+'</main>'
@@ -89,7 +100,24 @@ async function main() {
     second.once('dialog', dialog=>dialog.accept())
     await second.getByRole('button',{name:'Clear history'}).click()
     await second.getByText('Search history cleared.').waitFor()
-    console.log('PASS popup, saved links, shortlist, local filters, repeat search and clearing data')
+    await popup.getByLabel('Search source').selectOption('brightData')
+    await popup.getByLabel('SERP zone').fill('serp_api1')
+    await popup.getByLabel('Bright Data API key').fill('mock-key')
+    const brightResults = await clickForPage(popup,'Start search')
+    await brightResults.getByText('10/10 pages · 2/100 links · 2 checked').waitFor()
+    assert.equal(await brightResults.getByRole('link',{name:'Apply',exact:true}).count(),2)
+    const requests = await worker.evaluate(()=>brightRequests)
+    assert.deepEqual(requests, Array.from({length:10},(_,page)=>({zone:'serp_api1',offset:String(page*10),query:'site:jobs.ashbyhq.com "Data Analyst"',authorized:true})))
+    assert.equal(await popup.getByLabel('Bright Data API key').inputValue(),'')
+    await popup.getByLabel('SERP zone').fill('quota_test')
+    const partialResults = await clickForPage(popup,'Start search')
+    await partialResults.getByText(/Bright Data reported a quota/).waitFor()
+    await partialResults.getByRole('button',{name:/All matches/}).click()
+    await partialResults.getByRole('link',{name:'Apply',exact:true}).first().waitFor()
+    assert.deepEqual(await worker.evaluate(()=>brightRequests.slice(10).map(request=>request.offset)), ['0','10'])
+    await popup.getByRole('button',{name:'Clear saved key and zone'}).click()
+    await popup.getByText('Saved Bright Data credentials cleared.').waitFor()
+    console.log('PASS manual and 10-page Bright Data searches, shortlist, local filters, repeat search and clearing data')
   } finally { await context.close(); await rm(profile,{recursive:true,force:true}) }
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

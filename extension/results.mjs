@@ -33,6 +33,9 @@ function render() {
   $('title').textContent = s.runId ? s.settings.role : 'Search unavailable'
   $('progress').textContent = s.runId ? counts(s) : 'This search is no longer saved.'
   const notes = []
+  const discovering = s.phase === 'collecting' && s.source === 'brightData'
+  if (discovering) notes.push('Searching Google through Bright Data…')
+  if (s.searchError) notes.push(s.searchError)
   if (s.pending) notes.push(s.pending+' checks pending')
   if (s.failed) notes.push(s.failed+' failed checks')
   if (s.incomplete) notes.push(s.incomplete+' postings with incomplete data')
@@ -44,7 +47,7 @@ function render() {
   $('new').setAttribute('aria-pressed',String(!all))
   $('all').setAttribute('aria-pressed',String(all))
   const rows = all ? s.allMatches : s.newUpdated
-  const key = JSON.stringify([rows,all,s.allMatches.length,s.pending])
+  const key = JSON.stringify([rows,all,s.allMatches.length,s.pending,discovering,s.collected])
   if (previous === key) return
   previous = key
   const content = document.createDocumentFragment()
@@ -56,7 +59,13 @@ function render() {
       content.append(section)
     }
   }
-  if (!rows.length) content.append(element('p',s.pending?'Checking collected postings…':s.allMatches.length?'No new or updated postings.':'No matching postings.','empty'))
+  if (!rows.length) {
+    const message = discovering ? 'Looking for Ashby postings…'
+      : s.pending ? 'Checking collected postings…'
+      : s.runId && !s.collected ? 'No Ashby links collected.'
+      : s.allMatches.length ? 'No new or updated postings.' : 'No matching postings.'
+    content.append(element('p',message,'empty'))
+  }
   $('rows').replaceChildren(content)
 }
 async function refresh() {

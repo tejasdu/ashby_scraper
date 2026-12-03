@@ -36,6 +36,10 @@ export function pageCounts(run) {
 
 export function collectPage(run, tabId, url, links) {
   const offset = pageOffset(run,tabId,url)
+  return addPage(run,offset,links)
+}
+
+export function addPage(run, offset, links) {
   let newLinks = 0
   if (run.phase === 'collecting') {
     if (!run.pages.includes(offset)) run.pages.push(offset)
@@ -53,7 +57,7 @@ export function collectPage(run, tabId, url, links) {
 }
 
 export async function readBoard(board, fetcher = fetch) {
-  if (!/^[\w-]+$/.test(board)) throw Error('Invalid board name.')
+  if (!/^[\w.-]+$/.test(board) || board === '..' || board === '.') throw Error('Invalid board name.')
   const response = await fetcher('https://api.ashbyhq.com/posting-api/job-board/'+encodeURIComponent(board)+'?includeCompensation=true',{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)})
   if (!response.ok) throw Error('Board returned HTTP '+response.status)
   const {jobs} = await response.json()

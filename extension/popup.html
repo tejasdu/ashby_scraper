@@ -32,6 +32,19 @@
           <summary>Search preferences</summary>
           <div class="fields">
             <label>
+              Search source
+              <select id="source">
+                <option value="manual">Google in Chrome</option>
+                <option value="brightData">Bright Data Google API</option>
+              </select>
+            </label>
+            <div id="brightDataFields" class="fields" hidden>
+              <label>SERP zone<input id="brightDataZone" placeholder="serp_api1" maxlength="100"></label>
+              <label>Bright Data API key<input id="brightDataKey" type="password" autocomplete="off" maxlength="4096"></label>
+              <p class="hint">Use a free-tier SERP zone. Each search can use up to 10 requests. The key stays in this Chrome profile.</p>
+              <button id="clearBrightData" type="button">Clear saved key and zone</button>
+            </div>
+            <label>
               Posted within (days)
               <input id="days" type="number" min="1" step="1" required value="30">
             </label>

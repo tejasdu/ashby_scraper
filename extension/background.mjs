@@ -1,5 +1,6 @@
-import {createRun, collectPage, pageCounts, pageOffset, readBoard, defaults, validateSettings} from './lib/search-session.mjs'
+import {createRun, collectPage, addPage, pageCounts, pageOffset, readBoard, defaults, validateSettings} from './lib/search-session.mjs'
 import {checkPosting, shortlistRow, read, write, clearDatabase, allKeys, textDigest} from './lib/history.mjs'
+import {fetchGooglePage, googlePageLimit, validateBrightData} from './lib/bright-data.mjs'
 
 const storage = chrome.storage.local
 const own = chrome.runtime.getURL('')
@@ -27,12 +28,12 @@ async function save(run) {
   if ((await current())?.id === run.id) await storage.set({current:run})
 }
 async function openResults(run) {
-  if (run.phase !== 'finished' || run.opened) return
+  if (run.phase === 'finished' && !pageCounts(run).pending) await write(forgetBoards(run))
+  if ((run.phase !== 'finished' && run.source !== 'brightData') || run.opened) return
   const url = own+'results.html?runId='+encodeURIComponent(run.id)
   const tabs = await chrome.tabs.query({})
   if (!tabs.some(tab=>tab.url===url)) await chrome.tabs.create({url})
   run.opened = true
-  if (!pageCounts(run).pending) await write(forgetBoards(run))
   await save(run)
 }
 async function loadSettings() {
@@ -123,10 +124,59 @@ async function enqueue(run) {
   if (pageCounts(run).pending && !queue.includes(run.id)) await storage.set({queue:[...queue,run.id]})
   await pump()
 }
+let brightDataSearch
+async function nextBrightDataPage() {
+  const run = await current()
+  if (run?.source !== 'brightData' || run.phase !== 'collecting') return
+  const {brightData} = await storage.get('brightData')
+  if (!brightData || run.searchAttempts !== run.pages.length || run.searchAttempts >= googlePageLimit) {
+    run.searchError = brightData
+      ? 'Chrome interrupted the Bright Data request. Start a new search to try again.'
+      : 'Bright Data settings were cleared. Enter a key and zone to start again.'
+    run.phase = 'finished'
+    await save(run)
+    await openResults(run)
+    return
+  }
+  const page = run.searchAttempts++
+  await save(run)
+  return {runId:run.id, page, query:run.query, credentials:brightData}
+}
+async function discoverBrightData() {
+  while (true) {
+    const request = await serialized(nextBrightDataPage)
+    if (!request) return
+    let result
+    let error
+    try {
+      result = await fetchGooglePage(request.query,request.page,request.credentials)
+    } catch (failure) {
+      error = failure.message
+    }
+    await serialized(async () => {
+      const run = await current()
+      if (run?.id !== request.runId || run.phase !== 'collecting') return
+      if (error) {
+        run.searchError = error
+        run.phase = 'finished'
+      } else {
+        addPage(run,request.page*10,result.links)
+        if (result.exhausted) run.phase = 'finished'
+      }
+      await save(run)
+      await enqueue(run)
+      if (run.phase === 'finished') await openResults(run)
+    })
+  }
+}
+function startBrightDataSearch() {
+  if (brightDataSearch) return
+  brightDataSearch = discoverBrightData().catch(console.error).finally(() => { brightDataSearch = undefined })
+}
 async function snapshot(run,withRows=false) {
   const settings=await loadSettings()
   if (!run) return {phase:'idle',runId:null,settings,pages:0,collected:0,checked:0,pending:0,failed:0,incomplete:0,allMatches:[],newUpdated:[]}
-  const status={runId:run.id,settings:await runSettings(run),...pageCounts(run)}
+  const status={runId:run.id,settings:await runSettings(run),source:run.source,searchError:run.searchError,...pageCounts(run)}
   if (withRows) {
     const entries=await Promise.all(Object.keys(run.items).map(key=>read('rows',[run.id,key])))
     status.allMatches=entries.map(entry=>entry?.row).filter(visible).sort((a,b)=>b.score-a.score || a.title.localeCompare(b.title) || a.key.localeCompare(b.key))
@@ -166,19 +216,42 @@ async function command(message,sender) {
     return counts
   }
   if (type==='getSettings') return {settings:await loadSettings()}
+  if (type==='getBrightDataSettings') {
+    const {brightData} = await storage.get('brightData')
+    return {zone:brightData?.zone ?? '', hasKey:Boolean(brightData?.apiKey)}
+  }
+  if (type==='clearBrightData') {
+    await storage.remove('brightData')
+    return {ok:true}
+  }
   if (type==='start') {
     const settings=validateSettings(message.settings)
+    let brightData
+    if (message.source === 'brightData') {
+      const saved = (await storage.get('brightData')).brightData
+      brightData = validateBrightData({zone:message.zone,apiKey:message.apiKey || saved?.apiKey})
+    }
     const previous=await current()
     if (previous?.phase==='collecting') {
       previous.phase='finished'
       await save(previous)
       await openResults(previous)
     }
-    const tab=await chrome.tabs.create({url:'about:blank'})
-    const run=createRun(crypto.randomUUID(),settings,tab.id)
+    const tab=brightData ? null : await chrome.tabs.create({url:'about:blank'})
+    const run=createRun(crypto.randomUUID(),settings,tab?.id)
+    if (brightData) {
+      run.source = 'brightData'
+      run.searchAttempts = 0
+      await storage.set({brightData})
+    }
     await saveResume(run,settings.resume)
     await write([['runs',run.id,run]])
     await storage.set({settings,current:run})
+    if (brightData) {
+      await openResults(run)
+      startBrightDataSearch()
+      return {runId:run.id}
+    }
     const url=new URL('https://www.google.com/search')
     url.searchParams.set('q',run.query)
     await chrome.tabs.update(tab.id,{url:url.href})
@@ -205,6 +278,7 @@ async function command(message,sender) {
   if (!run) throw Error('Search not found.')
   if (type==='resumeSearch') {
     if (run.phase !== 'collecting') throw Error('This search has finished.')
+    if (run.source === 'brightData') throw Error('Bright Data searches run automatically. Open the shortlist to view progress.')
     const url = new URL('https://www.google.com/search')
     url.searchParams.set('q',run.query)
     const lastPage = run.pages.at(-1)
@@ -249,8 +323,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
 })
 async function wake() {
   const run=await current()
-  if (run) {await openResults(run); await enqueue(run)}
+  if (run) {
+    if (!run.opened) await openResults(run)
+    await enqueue(run)
+  }
   else await pump()
+  if (run?.source === 'brightData' && run.phase === 'collecting') startBrightDataSearch()
 }
 chrome.alarms.onAlarm.addListener(()=>serialized(wake).catch(console.error))
 chrome.alarms.create('resume-board-checks',{periodInMinutes:1})
