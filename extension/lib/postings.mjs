@@ -1,6 +1,6 @@
 const ashbyOrigin = 'https://jobs.ashbyhq.com'
 const jobId = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
-const postingPath = new RegExp(`^/([a-z0-9_-]+)/(${jobId})(?:/application)?/?$`, 'i')
+const postingPath = new RegExp(`^/([^/]+)/(${jobId})(?:/application)?/?$`, 'i')
 const dayMs = 86400000
 const usCountry = /\b(?:united states(?: of america)?|usa|u\.s\.(?:a\.)?)(?=\W|$)|\bUS\b/i
 const usStates = /\b(?:Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|District of Columbia)\b/i
@@ -9,11 +9,15 @@ const foreignLocation = /\b(?:Canada|Toronto|Vancouver|Montreal|Europe|EU|EMEA|A
 const normalize = (text) => typeof text === 'string' ? text.trim() : ''
 const list = (value) => Array.isArray(value) ? value : []
 
+export function isValidAshbyBoard(board) {
+  return typeof board === 'string' && /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/i.test(board)
+}
+
 export function parseAshbyLink(rawUrl) {
   if (typeof rawUrl !== 'string') return null
   const rawPath = rawUrl.trim().match(/^https:\/\/[^/?#]+(\/[^?#]*)/i)?.[1]
   const match = rawPath?.match(postingPath)
-  if (!match) return null
+  if (!match || !isValidAshbyBoard(match[1])) return null
   try {
     const parsed = new URL(rawUrl)
     if (parsed.origin !== ashbyOrigin || parsed.username || parsed.password || parsed.pathname !== rawPath) return null

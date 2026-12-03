@@ -20,6 +20,17 @@ Repeat a search for the same role to see **New and updated** postings. **All mat
 
 ## Verify
 
+On the Serper experiment branch, run the full search and Ashby shortlist from the terminal. The example requests two pages and uses one Serper credit per successful page. Supply your key through the hidden prompt in zsh.
+
+```zsh
+read -rs 'SERPER_API_KEY?Paste your Serper API key, then press Enter: '
+echo
+SERPER_API_KEY="$SERPER_API_KEY" node scripts/serper-pagination.mjs "Solutions Engineer" 2 --workflow
+unset SERPER_API_KEY
+```
+
+Use `--days`, `--min-pay`, `--max-pay`, and `--resume path/to/resume.md` to test your preferences. To rerun only the Ashby checks without using Serper credits, pass `--links path/to/urls.txt` without a page count. The file should contain one direct Ashby posting URL per line.
+
 Run the dependency-free rule and session tests from the project root:
 
 ```sh

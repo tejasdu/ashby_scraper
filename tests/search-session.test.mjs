@@ -39,6 +39,26 @@ test('a failed board is unresolved and does not invalidate another board',async(
   assert.deepEqual(checks.map(check=>check.status),['rejected','fulfilled'])
   assert.equal(checks[1].value.size,0)
 })
+test('dotted board slugs use the exact posting ID and preserve the board casing for lookup',async()=>{
+  const r=run()
+  const posting=link(1,'Spellbook.com')
+  assert.equal(collectPage(r,4,page(),[posting+'?tracking']).newLinks,1)
+  const [item]=Object.values(r.items)
+  assert.equal(item.board,'Spellbook.com')
+  assert.equal(item.url,posting)
+  const jobs=await readBoard(item.board,async url=>{
+    assert.equal(url,'https://api.ashbyhq.com/posting-api/job-board/Spellbook.com?includeCompensation=true')
+    return {ok:true,json:async()=>({jobs:[{jobUrl:link(2,'spellbook.com'),title:'Data Analyst'},{jobUrl:link(1,'spellbook.com'),title:'Selected posting'}]})}
+  })
+  assert.equal(jobs.get(item.key).title,'Selected posting')
+})
+test('board slugs reject empty dot-separated segments and path escapes before fetching',async()=>{
+  const unexpectedFetch=async()=>assert.fail('Invalid board slug was fetched')
+  for (const board of ['.','..','.acme','acme.','acme..com','../acme','%2e%2e','acme\n']) {
+    assert.equal(parseAshbyLink(link(1,board)),null)
+    await assert.rejects(readBoard(board,unexpectedFetch),{message:'Invalid board name.'})
+  }
+})
 test('Google redirects resolve only to valid Ashby postings and report failures', async () => {
   const calls = []
   const fetchRedirect = async (url, options) => {

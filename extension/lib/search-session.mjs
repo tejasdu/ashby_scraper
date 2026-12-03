@@ -1,4 +1,4 @@
-import {parseAshbyLink} from './postings.mjs'
+import {isValidAshbyBoard, parseAshbyLink} from './postings.mjs'
 
 export const defaults = {role:'', days:30, minPay:75000, maxPay:100000, resume:''}
 
@@ -92,7 +92,7 @@ export async function resolveSearchLinks(links, fetcher = fetch) {
 }
 
 export async function readBoard(board, fetcher = fetch) {
-  if (!/^[\w-]+$/.test(board)) throw Error('Invalid board name.')
+  if (!isValidAshbyBoard(board)) throw Error('Invalid board name.')
   const response = await fetcher('https://api.ashbyhq.com/posting-api/job-board/'+encodeURIComponent(board)+'?includeCompensation=true',{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)})
   if (!response.ok) throw Error('Board returned HTTP '+response.status)
   const {jobs} = await response.json()
