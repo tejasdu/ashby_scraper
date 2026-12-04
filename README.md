@@ -4,7 +4,9 @@ Ashby Job Shortlist is a Chrome extension for finding U.S. job postings on Ashby
 
 ## Demo
 
-[![Watch a 35-second captioned demo of Ashby Job Shortlist](media/ashby-shortlist-poster.jpg)](media/ashby-shortlist-demo.mp4)
+![35-second captioned walkthrough of searching, reviewing matches, and marking jobs done](media/ashby-shortlist-demo.webp)
+
+[Watch in full resolution (MP4)](media/ashby-shortlist-demo.mp4)
 
 ## Install
 
