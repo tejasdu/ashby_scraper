@@ -1,5 +1,7 @@
 import {evaluatePosting, extractPosting, postingFingerprint} from './postings.mjs'
 
+const analysisVersion = 2
+
 export async function textDigest(value) {
   const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -8,7 +10,8 @@ export async function textDigest(value) {
 export async function checkPosting(identity, job, previous, now) {
   if (!job) return null
   const fingerprint = await textDigest(postingFingerprint(job))
-  const facts = previous?.fingerprint === fingerprint ? previous.facts : extractPosting(job,identity)
+  const reuseFacts = previous?.fingerprint === fingerprint && previous.facts?.analysisVersion === analysisVersion
+  const facts = reuseFacts ? previous.facts : {...extractPosting(job,identity),analysisVersion}
   return {facts,fingerprint,lastChecked:now}
 }
 
@@ -19,24 +22,41 @@ export function shortlistRow(record, previous, settings, now) {
     change:previous === record.fingerprint ? 'Unchanged' : previous ? 'Updated' : 'New'}
 }
 
-const stores = ['runs','history','versions','seen','rows','resumes','boards']
+const historyStores = ['runs','history','versions','seen','rows','resumes','boards']
+const stores = [...historyStores,'doneJobs']
 let database
 async function open() {
   if (!database) database = new Promise((resolve,reject) => {
-    const request = indexedDB.open('ashby-search',2)
+    const request = indexedDB.open('ashby-search',3)
     request.onupgradeneeded = () => { for (const store of stores) if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store) }
-    request.onsuccess = () => resolve(request.result)
+    request.onsuccess = () => {
+      const db = request.result
+      db.onversionchange = () => { db.close(); database = undefined }
+      resolve(db)
+    }
     request.onerror = () => {database = undefined; reject(request.error)}
   })
   return database
 }
-export async function read(store,key) {
-  const db = await open()
+function requestResult(request) {
   return new Promise((resolve,reject)=>{
-    const request = db.transaction(store).objectStore(store).get(key)
     request.onsuccess = ()=>resolve(request.result)
     request.onerror = ()=>reject(request.error)
   })
+}
+export async function read(store,key) {
+  const db = await open()
+  return requestResult(db.transaction(store).objectStore(store).get(key))
+}
+export async function readMany(store,keys) {
+  if (!keys.length) return []
+  const db = await open()
+  const table = db.transaction(store).objectStore(store)
+  return Promise.all(keys.map(key=>requestResult(table.get(key))))
+}
+export async function readAll(store) {
+  const db = await open()
+  return requestResult(db.transaction(store).objectStore(store).getAll())
 }
 export async function write(changes) {
   if (!changes.length) return
@@ -53,12 +73,8 @@ export async function write(changes) {
     }
   })
 }
-export const clearDatabase = () => write(stores.map(store=>[store]))
+export const clearHistory = () => write(historyStores.map(store=>[store]))
 export async function allKeys(store) {
   const db = await open()
-  return new Promise((resolve,reject)=>{
-    const request = db.transaction(store).objectStore(store).getAllKeys()
-    request.onsuccess = ()=>resolve(request.result)
-    request.onerror = ()=>reject(request.error)
-  })
+  return requestResult(db.transaction(store).objectStore(store).getAllKeys())
 }

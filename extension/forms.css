@@ -1,0 +1,43 @@
+:root {
+  --popup-width: 360px;
+}
+
+/* The toolbar sizes its viewport from the document, so give it an intrinsic width. */
+:root.toolbar-popup {
+  width: var(--popup-width);
+}
+
+.popup {
+  width: var(--popup-width);
+  max-width: 100%;
+}
+
+.pair:has(> .form-field) {
+  align-items: flex-start;
+}
+
+.form-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-error {
+  margin-top: 4px;
+  color: #8c2832;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+input[aria-invalid="true"], textarea[aria-invalid="true"] {
+  border-color: #a3343e;
+}
+
+@media (max-width: 340px) {
+  .popup main {
+    padding-inline: 16px;
+  }
+
+  .popup .search-inputs {
+    display: grid;
+  }
+}

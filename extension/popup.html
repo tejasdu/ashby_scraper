@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Ashby Job Shortlist</title>
     <link rel="stylesheet" href="ui.css">
+    <link rel="stylesheet" href="forms.css">
   </head>
   <body class="popup">
     <main>
@@ -15,49 +16,81 @@
       <section id="active" hidden>
         <h2 id="phase"></h2>
         <p id="counts"></p>
+        <p id="searchStatus" aria-live="polite"></p>
         <div class="actions">
-          <button id="resumeSearch">Resume search</button>
-          <button id="finish">Finish search</button>
+          <button id="finish">Stop search</button>
           <button id="open">Open shortlist</button>
         </div>
       </section>
       <h1>Find a role</h1>
-      <p class="intro">Choose a role, then page through Google to collect Ashby postings.</p>
-      <form id="search">
+      <p class="intro">Search Google through Serper and check the exact postings on Ashby.</p>
+      <form id="search" novalidate>
         <label>
           Role
-          <input id="role" required maxlength="200" placeholder="e.g. Data Analyst">
+          <input id="role" name="role" required maxlength="200" autocomplete="off" placeholder="e.g. Data Analyst" aria-describedby="roleError">
         </label>
+        <p class="field-error" id="roleError" hidden></p>
+        <div class="pair search-inputs">
+          <div class="form-field">
+            <label>
+              Maximum search pages
+              <input id="pageLimit" name="pageLimit" type="number" inputmode="numeric" autocomplete="off" min="1" max="10" step="1" required value="2" aria-describedby="pageLimitError searchCredits">
+            </label>
+            <p class="field-error" id="pageLimitError" hidden></p>
+          </div>
+          <div class="form-field">
+            <label>
+              Serper API key
+              <input id="serperKey" name="serperKey" type="password" autocomplete="off" spellcheck="false" required aria-describedby="serperKeyError searchCredits">
+            </label>
+            <p class="field-error" id="serperKeyError" hidden></p>
+          </div>
+        </div>
+        <small id="searchCredits">Up to one Serper credit per page. Your key is saved in this Chrome profile.</small>
         <details>
           <summary>Search preferences</summary>
           <div class="fields">
-            <label>
-              Posted within (days)
-              <input id="days" type="number" min="1" step="1" required value="30">
-            </label>
+            <div>
+              <label>
+                Posted within (days)
+                <input id="days" name="days" type="number" inputmode="numeric" autocomplete="off" min="1" step="1" required value="30" aria-describedby="daysError">
+              </label>
+              <p class="field-error" id="daysError" hidden></p>
+            </div>
             <fieldset>
               <legend>Preferred annual base pay (USD)</legend>
               <div class="pair">
-                <label>
-                  Minimum
-                  <input id="minPay" type="number" min="0" required value="75000">
-                </label>
-                <label>
-                  Maximum
-                  <input id="maxPay" type="number" min="0" required value="100000">
-                </label>
+                <div class="form-field">
+                  <label>
+                    Minimum
+                    <input id="minPay" name="minPay" type="number" inputmode="numeric" autocomplete="off" min="0" required value="75000" aria-describedby="minPayError">
+                  </label>
+                  <p class="field-error" id="minPayError" hidden></p>
+                </div>
+                <div class="form-field">
+                  <label>
+                    Maximum
+                    <input id="maxPay" name="maxPay" type="number" inputmode="numeric" autocomplete="off" min="0" required value="100000" aria-describedby="maxPayError">
+                  </label>
+                  <p class="field-error" id="maxPayError" hidden></p>
+                </div>
               </div>
             </fieldset>
-            <label>
-              Resume text <small>(optional)</small>
-              <textarea id="resume" rows="3" maxlength="200000" placeholder="Paste resume text to rank by matching skills"></textarea>
-            </label>
-            <p class="hint">Resume text stays in this Chrome profile.</p>
+            <div>
+              <label>
+                Resume text <small>(optional)</small>
+                <textarea id="resume" name="resume" rows="3" maxlength="200000" autocomplete="off" placeholder="Paste resume text to rank by matching skills" aria-describedby="resumeError resumeHint"></textarea>
+              </label>
+              <p class="field-error" id="resumeError" hidden></p>
+            </div>
+            <p class="hint" id="resumeHint">Resume text stays in this Chrome profile.</p>
           </div>
         </details>
         <button class="primary" id="start">Start search</button>
       </form>
       <footer>
+        <button id="openDone">Done jobs</button>
+        <button id="clearSerperKey" hidden>Clear Serper key</button>
         <button id="clearResume">Clear resume</button>
         <button id="clearHistory">Clear history</button>
       </footer>

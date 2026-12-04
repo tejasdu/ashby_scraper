@@ -1,4 +1,4 @@
-import {isValidAshbyBoard, parseAshbyLink} from './postings.mjs'
+import {isValidAshbyBoard, parseAshbyLink, publicationCutoff} from './postings.mjs'
 
 export const defaults = {role:'', days:30, minPay:75000, maxPay:100000, resume:''}
 
@@ -14,9 +14,13 @@ export function validateSettings(input) {
   return {role:role.trim().replace(/\s+/g,' '), days,minPay,maxPay,resume}
 }
 
-export function createRun(id, settings, tabId) {
+export function createRun(id, settings, tabId, started = Date.now()) {
   const {resume, ...filters} = settings
-  return {id, settings:filters, tabId, query:'site:jobs.ashbyhq.com "'+settings.role+'"', phase:'collecting', pages:[], items:{}, started:Date.now(), opened:false}
+  const cutoff = new Date(publicationCutoff(filters,started))
+  const year = cutoff.getUTCFullYear()
+  const after = year >= 1 && year <= 9999 ? ' after:'+cutoff.toISOString().slice(0,10) : ''
+  const query = 'site:jobs.ashbyhq.com "'+filters.role+'"'+after
+  return {id, settings:filters, tabId, query, phase:'collecting', pages:[], items:{}, started, opened:false}
 }
 
 export function pageOffset(run, tabId, url) {
@@ -50,45 +54,6 @@ export function collectPage(run, tabId, url, links) {
     if (total >= 100 || run.pages.length >= 10) run.phase = 'finished'
   }
   return {...pageCounts(run),newLinks,pageNumber:run.pages.indexOf(offset)+1}
-}
-
-export async function resolveSearchLinks(links, fetcher = fetch) {
-  const direct = []
-  const redirects = new Set()
-  for (const link of links) {
-    const posting = parseAshbyLink(link)
-    if (posting) {
-      direct.push(posting.url)
-      continue
-    }
-    if (typeof link !== 'string') continue
-    const target = URL.parse(link)
-    if (target?.origin !== 'https://www.google.com' || target.pathname !== '/goto') continue
-    const token = target.searchParams.get('url')
-    if (/^[A-Za-z0-9_-]{1,2048}$/.test(token ?? '')) redirects.add(token)
-  }
-
-  const tokens = [...redirects].slice(0, 100)
-  const signal = AbortSignal.timeout(12000)
-  let unresolved = 0
-  for (let offset = 0; offset < tokens.length; offset += 5) {
-    const results = await Promise.all(tokens.slice(offset, offset + 5).map(async token => {
-      try {
-        const response = await fetcher('https://www.google.com/goto?url=' + token, {
-          credentials:'omit', referrerPolicy:'no-referrer', redirect:'follow', signal,
-        })
-        response.body?.cancel().catch(() => {})
-        return response.ok ? parseAshbyLink(response.url) : null
-      } catch {
-        return null
-      }
-    }))
-    for (const posting of results) {
-      if (posting) direct.push(posting.url)
-      else unresolved++
-    }
-  }
-  return {links:direct, unresolved}
 }
 
 export async function readBoard(board, fetcher = fetch) {

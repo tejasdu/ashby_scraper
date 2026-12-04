@@ -1,12 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createRun, collectPage, readBoard, pageCounts, resolveSearchLinks} from '../extension/lib/search-session.mjs'
+import {createRun, collectPage, readBoard, pageCounts} from '../extension/lib/search-session.mjs'
 import {checkPosting, shortlistRow} from '../extension/lib/history.mjs'
 import {parseAshbyLink} from '../extension/lib/postings.mjs'
 const settings = {role:'Data Analyst',days:30,minPay:75000,maxPay:100000,resume:''}
 const link = (i, board='Acme') => 'https://jobs.ashbyhq.com/'+board+'/00000000-0000-0000-0000-'+String(i).padStart(12,'0')
-const page = (i=0) => 'https://www.google.com/search?q=site%3Ajobs.ashbyhq.com+%22Data+Analyst%22&start='+i
-const run = () => createRun('r', settings, 4)
+const started = Date.parse('2026-12-03T20:45:00Z')
+const page = (i=0) => 'https://www.google.com/search?q=site%3Ajobs.ashbyhq.com+%22Data+Analyst%22+after%3A2026-11-03&start='+i
+const run = () => createRun('r', settings, 4, started)
+test('the search query uses the selected posting window on the day the run starts', () => {
+  const search = createRun('recent', {...settings,role:'Forward Deployed Engineer',days:31}, null, started)
+  assert.equal(search.query,'site:jobs.ashbyhq.com "Forward Deployed Engineer" after:2026-11-02')
+  assert.equal(search.started,started)
+})
 test('only the registered tab and query count, and reloads share a page', () => {
   const r = run()
   assert.throws(()=>collectPage(r,9,page(),[link(1)]))
@@ -59,31 +65,17 @@ test('board slugs reject empty dot-separated segments and path escapes before fe
     await assert.rejects(readBoard(board,unexpectedFetch),{message:'Invalid board name.'})
   }
 })
-test('Google redirects resolve only to valid Ashby postings and report failures', async () => {
-  const calls = []
-  const fetchRedirect = async (url, options) => {
-    calls.push(url)
-    assert.equal(options.credentials, 'omit')
-    if (url.endsWith('valid_token')) return {ok:true, url:link(2)}
-    return {ok:true, url:'https://example.com/' }
-  }
-  const result = await resolveSearchLinks([
-    link(1),
-    'https://www.google.com/goto?url=valid_token&gsessionid=unneeded',
-    'https://www.google.com/goto?url=valid_token',
-    'https://www.google.com/goto?url=unrelated',
-    'https://example.com/goto?url=ignored',
-    'https://www.google.com/goto?url=https%3A%2F%2Fexample.com',
-  ], fetchRedirect)
-  assert.deepEqual(calls, ['https://www.google.com/goto?url=valid_token', 'https://www.google.com/goto?url=unrelated'])
-  assert.deepEqual(result, {links:[link(1),link(2)], unresolved:1})
-})
 test('saved facts survive failures, are reused unchanged, and updated or removed on success',async()=>{
   const identity=parseAshbyLink(link(2))
   const now=Date.parse('2026-12-03')
   const job={title:'Data Analyst',publishedAt:'2026-11-25',location:'United States',jobUrl:link(2)}
   const first=await checkPosting(identity,job,null,now)
   assert.equal((await checkPosting(identity,job,first,now+1)).facts,first.facts)
+  const stale={...first,facts:{...first.facts,analysisVersion:undefined,payRanges:[{min:130000,max:140000}]}}
+  const reanalyzed=await checkPosting(identity,job,stale,now+1)
+  assert.equal(reanalyzed.fingerprint,first.fingerprint)
+  assert.equal(shortlistRow(reanalyzed,first.fingerprint,settings,now).disposition,'match')
+  assert.equal(shortlistRow(reanalyzed,first.fingerprint,settings,now).change,'Unchanged')
   assert.equal(shortlistRow(first,null,settings,now).change,'New')
   assert.equal(shortlistRow(first,null,settings,now).change,'New')
   assert.equal(shortlistRow(first,first.fingerprint,settings,now).change,'Unchanged')

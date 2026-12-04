@@ -93,6 +93,22 @@ test('experience screening distinguishes minimums from preferred and unrelated d
   assert.ok(result({descriptionPlain: '1–2 years of experience.'}).score > result({}).score)
 })
 
+test('unclear pay and optional or alternative experience do not block a match', () => {
+  assert.equal(result({}).disposition, 'match')
+  for (const descriptionPlain of [
+    'Base salary is competitive. The signing bonus is $130,000.',
+    'Base salary is competitive, with a $130,000 signing bonus.',
+    'Base salary is competitive and a $130,000 signing bonus is available.',
+    '3 years of experience is recommended.',
+    '3 years of experience is not required.',
+    '2 years working with Python or 4 years working with another language required.',
+    '4 years working with another language or 2 years working with Python required.',
+  ]) assert.equal(result({descriptionPlain}).disposition, 'match', descriptionPlain)
+  assert.equal(result({descriptionPlain:'3 years working with Python or 4 years working with another language required.'}).disposition, 'excluded')
+  assert.equal(result({descriptionPlain:'3 years working with Python or Java, plus 2 years working with SQL.'}).disposition, 'excluded')
+  assert.equal(result({descriptionPlain:'Base salary is $130,000 plus a $15,000 signing bonus.'}).disposition, 'excluded')
+})
+
 test('citizenship, clearance and sponsorship require explicit evidence', () => {
   for (const descriptionPlain of [
     'U.S. citizenship is required.', 'Applicants must be U.S. citizens.',

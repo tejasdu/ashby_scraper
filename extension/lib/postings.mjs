@@ -80,10 +80,13 @@ const usdAmount = (amount, suffix) => Number(amount.replaceAll(',', '')) * (suff
 
 function describedPay(description) {
   const ranges = []
-  for (const clause of description.split(/\n|(?<!\d)\.\s+|;|(?<=\d)\.\s+(?=[A-Z])/)) {
+  for (const clause of description.split(/\n|(?<!\d)\.\s+|;|(?<=\d)\.\s+(?=[A-Z])|,\s+(?=with\b)|\s+(?=plus\b)/i)) {
     if (!/\b(?:base (?:salary|pay|compensation)|annual salary|salary range)\b/i.test(clause)
         || /\b(?:CAD|AUD|NZD|HKD|SGD|MXN|hourly|weekly|monthly|daily|biweekly|per (?:hour|week|month|day)|OTE)\b|\b(?:CA|AU)\$/i.test(clause)) continue
     if (foreignLocation.test(clause) && !usCountry.test(clause)) continue
+    const amount = clause.match(annualAmount)
+    if (amount && (/\b(?:bonus(?:es)?|equity|commission|stock)\b/i.test(clause.slice(0,amount.index))
+        || /^\s*(?:(?:signing|annual|performance)\s+)?(?:bonus\b|stock\b|equity\b|commission\b)/i.test(clause.slice(amount.index+amount[0].length)))) continue
     const range = clause.match(annualRange)
     if (range) {
       const min = usdAmount(range[1], range[2] || range[4])
@@ -91,7 +94,6 @@ function describedPay(description) {
       if (min > 0 && max >= min) ranges.push({min, max})
       continue
     }
-    const amount = clause.match(annualAmount)
     if (amount && !/\b(?:up to|as much as|maximum)\b/i.test(clause)) {
       const min = usdAmount(amount[1], amount[2])
       if (min > 0) ranges.push({min, max: /\b(?:starting at|at least|minimum)\b/i.test(clause) ? null : min})
@@ -136,17 +138,26 @@ function experienceFacts(description) {
     for (const clause of line.split(/(?<=[.!?])\s+|;|,\s+with\s+|\s+(?:and|but)\s+(?=(?:at least |minimum of )?(?:\d|zero|one|two|three|four|five|six|seven|eight|nine|ten)\b)/i)) {
       if (/\b(?:company was founded|years ago|for over|every|in the past)\b/i.test(clause)) continue
       if (/\b(?:degree|education)\b.*\bor\b|\bor\b.*\b(?:degree|education)\b/i.test(clause)) continue
+      if (/\b(?:not required|not necessary|no (?:minimum |prior )?experience (?:is )?required)\b/i.test(clause)) continue
+      const clauseFacts = []
       for (const match of clause.matchAll(years)) {
         if (/\b(?:up to|at most|no more than|maximum of)\s*$/i.test(clause.slice(0, match.index))) continue
         const nextText = clause.slice(match.index + match[0].length)
         const relevant = /^(?:['’])?\s+(?:(?:of|in)\s+)?(?:[\w-]+\s+){0,6}experience\b|^\s+(?:working|developing|building|using|with)\b/i.test(nextText)
         if (!relevant && !requirementSection && !/\b(?:required|preferred)\.?$/i.test(nextText.trim())) continue
-        facts.push({
+        const fact = {
           min: yearValue(match[1]), max: match[2] ? yearValue(match[2]) : null,
-          preferred: preferredSection || preferredTerms.test(clause),
+          preferred: preferredSection || preferredTerms.test(clause) || /\brecommended\b/i.test(clause),
           label: match[0],
-        })
+        }
+        const previous = clauseFacts.at(-1)
+        if (previous && /\bor\s+(?:(?:at least|a minimum of|minimum of)\s+)?$/i.test(clause.slice(0,match.index))) {
+          if (fact.min < previous.min) clauseFacts[clauseFacts.length-1] = fact
+        } else {
+          clauseFacts.push(fact)
+        }
       }
+      facts.push(...clauseFacts)
     }
   }
   const labels = facts.map(({label, preferred}) => preferred ? `${label} preferred` : label)
@@ -158,6 +169,11 @@ const citizensOnly = /\b(?:only (?:U\.?S\.?|United States) citizens?\b|(?:U\.?S\
 const clearance = /\b(?:security clearance|(?:obtain(?: and maintain)?|maintain|hold|possess) (?:an? )?clearance|(?:(?:active|current|secret|top secret|federal|government|DoD)\s+){1,4}clearance|TS\/SCI)\b/i
 const required = /\b(?:must|required|require[sd]?|mandatory|minimum qualification|condition of employment|need to)\b/i
 const unavailableSponsorship = /\b(?:no (?:visa |employment |immigration |work )?sponsorship(?! experience)\b|sponsorship (?:is |will be )?(?:not (?:currently )?(?:available|offered|provided)|unavailable)|(?:cannot|can’t|can't|unable to|not able to|will not|won’t|won't|do not|does not)\s+(?:(?:provide|offer) (?:visa |employment |immigration |work )?sponsorship|sponsor\b)|without (?:current or future |visa |employment |immigration |work )?sponsorship)\b/i
+export const eligibilityExclusions = {
+  citizenship:'U.S. citizenship required',
+  clearance:'Security clearance required',
+  sponsorship:'Sponsorship unavailable',
+}
 function eligibilityFacts(description) {
   const reasons = new Set()
   const sentences = description.split(/(?<=[.!?])\s+|[;\n]+|,?\s+(?:and|but)\s+(?=(?:(?:a |an )?(?:security |active |current |secret )?clearance|(?:US|United States) citizenship)\b)/i)
@@ -167,14 +183,14 @@ function eligibilityFacts(description) {
       const requirement = required.test(sentence)
       const citizenshipRequired = citizensOnly.test(sentence.trim()) || (requirement && citizenship.test(sentence) && !/\bcitizens? only need to\b/i.test(sentence))
       if (citizenshipRequired && !/\b(?:permanent residents?|green card|citizenship status)\b/i.test(sentence)) {
-        reasons.add('U.S. citizenship required')
+        reasons.add(eligibilityExclusions.citizenship)
       }
       if (requirement && clearance.test(sentence) && !/\b(?:document|disclose|declare|report|list)\b/i.test(sentence)) {
-        reasons.add('Security clearance required')
+        reasons.add(eligibilityExclusions.clearance)
       }
     }
     if (unavailableSponsorship.test(sentence) && !/\b(?:some|other) (?:positions|roles)\b/i.test(sentence)) {
-      reasons.add('Sponsorship unavailable')
+      reasons.add(eligibilityExclusions.sponsorship)
     }
   }
   return [...reasons]
@@ -222,12 +238,17 @@ export function extractPosting(job, identity) {
   }
 }
 
+export function publicationCutoff(settings, now) {
+  return Number(now) - (settings.days ?? 30) * dayMs
+}
+
 export function evaluatePosting(record, settings, now = Date.now()) {
   const excluded = [...record.exclusions]
   const title = new Set(titleTerms(record.title))
   if (!titleTerms(settings.role).every((term) => title.has(term))) excluded.push('Title does not match the search role')
-  const age = Number(now) - Date.parse(record.publishedAt)
-  if (age > (settings.days ?? 30) * dayMs) excluded.push('Published outside the selected date range')
+  const published = Date.parse(record.publishedAt)
+  const age = Number(now) - published
+  if (published < publicationCutoff(settings,now)) excluded.push('Published outside the selected date range')
   if (record.geography === 'foreign') excluded.push('Location outside the United States')
   if (record.payRanges.length && record.payRanges.every(({min}) => min >= 120000)) excluded.push('Base pay starts at $120,000 or more')
   if (record.experience.some(({min, preferred}) => min >= 3 && !preferred)) excluded.push('At least 3 years of experience required')

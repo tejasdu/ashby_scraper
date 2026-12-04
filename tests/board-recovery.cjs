@@ -33,8 +33,20 @@ async function main() {
       await worker.evaluate(({jobs,broken})=>{
         globalThis.calls=[]
         globalThis.broken=broken
-        globalThis.fetch=async input=>{
-          const company=new URL(input).pathname.split('/').pop()
+        const pageTwoGate = new Promise(resolve=>{globalThis.allowSecondPage=resolve})
+        globalThis.fetch=async (input,options)=>{
+          const request = new URL(input)
+          if (request.href === 'https://google.serper.dev/search') {
+            const {q,page} = JSON.parse(options.body)
+            if (!/^site:jobs\.ashbyhq\.com "Data Analyst" after:\d{4}-\d{2}-\d{2}$/.test(q) || options.headers['X-API-KEY'] !== 'fixture-key') {
+              throw Error('Unexpected Serper request')
+            }
+            if (page === 2) await pageTwoGate
+            const organic = jobs.filter(job=>Number(job.jobUrl.at(-1))===page).map(job=>({link:job.jobUrl}))
+            return Response.json({organic,credits:1})
+          }
+          if (request.origin !== 'https://api.ashbyhq.com') throw Error('Unexpected endpoint')
+          const company=request.pathname.split('/').pop()
           calls.push(company)
           if (company==='beta' && globalThis.broken) return Response.json({jobs:[{}]})
           return Response.json({jobs:jobs.filter(job=>job.jobUrl.includes('/'+company+'/'))})
@@ -42,24 +54,30 @@ async function main() {
       },{jobs,broken})
     }
     await mockBoards(worker,true)
-    await context.route('https://www.google.com/search**',route=>{
-      const n=new URL(route.request().url()).searchParams.has('start')?2:1
-      return route.fulfill({contentType:'text/html',body:'<main id="search">'+['alpha','beta'].map(c=>'<a href="'+url(c,n)+'">'+c+'</a>').join(' ')+'</main>'})
-    })
     const popup=await context.newPage()
     await popup.goto(base+'/popup.html')
     const send=m=>popup.evaluate(m=>chrome.runtime.sendMessage(m),m)
-    async function start() {
-      const [google,response]=await Promise.all([context.waitForEvent('page'),send({type:'start',settings:{role:'Data Analyst'}})])
+    async function start(pageLimit) {
+      const [shortlist,response]=await Promise.all([
+        context.waitForEvent('page'),
+        send({type:'start',settings:{role:'Data Analyst'},serperKey:'fixture-key',pageLimit}),
+      ])
       assert(response.runId,JSON.stringify(response))
-      await google.waitForURL('https://www.google.com/search**')
-      return {google,id:response.runId}
+      await shortlist.waitForURL(base+'/results.html?runId='+response.runId)
+      return response.runId
     }
-    const {google,id}=await start()
+    const id=await start(2)
     const snapshot=()=>send({type:'getResults',runId:id})
     await until(snapshot,s=>s.checked===1 && s.failed===1)
+    const {current:beforeSecondPage}=await popup.evaluate(()=>chrome.storage.local.get('current'))
     assert.deepEqual((await worker.evaluate(()=>calls)).sort(),['alpha','beta','beta'])
-    // Kill the actual service worker. The next page's message wakes a fresh module.
+    await worker.evaluate(()=>allowSecondPage())
+    await until(snapshot,s=>s.phase==='finished' && s.checked===2 && s.failed===2)
+    assert.deepEqual((await worker.evaluate(()=>calls)).sort(),['alpha','beta','beta'])
+    // Simulate an interrupted write after IndexedDB was updated but before its storage mirror.
+    await popup.evaluate(current=>chrome.storage.local.set({current}),beforeSecondPage)
+    assert.equal((await snapshot()).pages,2)
+    // Restart the service worker before retrying to exercise persistent board state.
     const cdp=await context.newCDPSession(popup)
     const versions=[]
     cdp.on('ServiceWorker.workerVersionUpdated',({versions:updates})=>versions.push(...updates))
@@ -70,28 +88,21 @@ async function main() {
     await send({type:'getSettings'})
     worker=context.serviceWorkers().find(w=>w.url().startsWith(base)) || await context.waitForEvent('serviceworker')
     assert.equal(await worker.evaluate(()=>typeof globalThis.calls),'undefined')
-    await mockBoards(worker,true)
-    const next=new URL(google.url())
-    next.searchParams.set('start','10')
-    await google.evaluate(href=>history.pushState(null,'',href),next.href)
-    const googleDevtools=await context.newCDPSession(google)
-    await until(async()=>JSON.stringify(await googleDevtools.send('DOM.getDocument',{depth:-1,pierce:true})),tree=>tree.includes('Reload this page to save its results.'))
-    await google.reload()
-    await until(snapshot,s=>s.checked===2 && s.failed===2)
-    assert.deepEqual(await worker.evaluate(()=>calls),[])
-    await worker.evaluate(()=>{globalThis.broken=false})
+    const recovered=await snapshot()
+    assert.equal(recovered.checked,2)
+    assert.equal(recovered.failed,2)
+    await mockBoards(worker,false)
     await send({type:'retryFailures',runId:id})
     await until(snapshot,s=>s.checked===4)
     assert.deepEqual(await worker.evaluate(()=>calls),['beta'])
-    await send({type:'finish',runId:id})
     const first=await snapshot()
     assert.equal(first.newUpdated.length,4)
     const reopened=await context.newPage()
     await reopened.goto(base+'/results.html?runId='+id)
     const viewed=await reopened.evaluate(id=>chrome.runtime.sendMessage({type:'getResults',runId:id}),id)
     assert.deepEqual(viewed.newUpdated,first.newUpdated)
-    const nextRun=await start()
-    const second=await until(()=>send({type:'getResults',runId:nextRun.id}),s=>s.checked===2)
+    const nextId=await start(1)
+    const second=await until(()=>send({type:'getResults',runId:nextId}),s=>s.checked===2)
     assert.equal(second.allMatches.length,2)
     assert.equal(second.newUpdated.length,0)
     assert.equal((await snapshot()).newUpdated.length,4)

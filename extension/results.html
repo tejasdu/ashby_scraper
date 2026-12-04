@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Ashby Job Shortlist</title>
     <link rel="stylesheet" href="ui.css">
+    <link rel="stylesheet" href="forms.css">
   </head>
   <body class="results">
     <main>
@@ -18,45 +19,80 @@
           <h1 id="title">Loading shortlist…</h1>
         </div>
       </div>
-      <section class="summary">
-        <strong id="progress"></strong>
-        <p id="checks" aria-live="polite"></p>
+      <section id="summary" class="summary">
+        <strong id="outcomes" aria-live="polite"></strong>
+        <p id="resumeStatus" class="meta"></p>
+        <p id="searchStatus" aria-live="polite"></p>
+        <a id="settingsLink" href="popup.html" target="_blank" rel="noopener" hidden>Open search settings</a>
+        <button id="stop" hidden>Stop search</button>
         <button id="retry" hidden>Retry failed checks</button>
+        <details id="searchDetails" class="search-details">
+          <summary>Search details</summary>
+          <p id="progress"></p>
+          <p id="query" translate="no"></p>
+          <p id="checks"></p>
+        </details>
       </section>
-      <form id="filters">
+      <details id="exclusionDetails" hidden>
+        <summary>Why postings were excluded</summary>
+        <p id="cutoff"></p>
+        <ul id="exclusions"></ul>
+        <p id="hiddenExclusions"></p>
+        <details id="auditDetails" hidden>
+          <summary>Review excluded postings</summary>
+          <ul id="auditRows"></ul>
+        </details>
+      </details>
+      <form id="filters" novalidate>
         <details>
           <summary>Search preferences</summary>
           <div class="fields">
             <label>
               Posted within (days)
-              <input id="days" type="number" min="1" step="1" required value="30">
+              <input id="days" name="days" type="number" min="1" step="1" required value="30" autocomplete="off" aria-describedby="daysHint daysError">
             </label>
+            <p class="field-error" id="daysError" hidden></p>
+            <p id="daysHint" class="hint">Update shortlist filters saved postings. Start a new search to fetch results for a different date window.</p>
             <fieldset>
               <legend>Preferred annual base pay (USD)</legend>
               <div class="pair">
-                <label>
-                  Minimum
-                  <input id="minPay" type="number" min="0" required value="75000">
-                </label>
-                <label>
-                  Maximum
-                  <input id="maxPay" type="number" min="0" required value="100000">
-                </label>
+                <div class="form-field">
+                  <label>
+                    Minimum
+                    <input id="minPay" name="minPay" type="number" min="0" required value="75000" autocomplete="off" aria-describedby="minPayError">
+                  </label>
+                  <p class="field-error" id="minPayError" hidden></p>
+                </div>
+                <div class="form-field">
+                  <label>
+                    Maximum
+                    <input id="maxPay" name="maxPay" type="number" min="0" required value="100000" autocomplete="off" aria-describedby="maxPayError">
+                  </label>
+                  <p class="field-error" id="maxPayError" hidden></p>
+                </div>
               </div>
             </fieldset>
             <label>
               Resume text <small>(optional)</small>
-              <textarea id="resume" rows="3" maxlength="200000" placeholder="Paste resume text to rank by matching skills"></textarea>
+              <textarea id="resume" name="resume" rows="3" maxlength="200000" autocomplete="off" aria-describedby="resumeHint resumeError"></textarea>
             </label>
-            <p class="hint">Resume text stays in this Chrome profile.</p>
+            <p class="field-error" id="resumeError" hidden></p>
+            <p id="resumeHint" class="hint">Paste your resume to rank by matching skills. It stays in this Chrome profile.</p>
             <button class="primary" id="update">Update shortlist</button>
           </div>
         </details>
       </form>
       <nav aria-label="Shortlist views">
-        <button id="new" aria-pressed="true">New and updated</button>
-        <button id="all" aria-pressed="false">All matches</button>
+        <button id="all" aria-pressed="true">All matches</button>
+        <button id="new" aria-pressed="false">New and updated</button>
+        <button id="done" aria-pressed="false">Done jobs</button>
       </nav>
+      <div id="selectionBar" hidden>
+        <span id="selectedCount" role="status" hidden></span>
+        <button id="markDone" disabled>Mark selected done</button>
+        <button id="clearSelection" hidden>Clear selection</button>
+      </div>
+      <p id="doneMessage" role="status"></p>
       <div id="rows"></div>
       <footer>
         <button id="clearResume">Clear resume</button>

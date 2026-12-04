@@ -16,7 +16,6 @@ body {
 }
 
 .popup {
-  width: 360px;
   font-size: 13px;
 }
 
@@ -137,6 +136,10 @@ legend {
   font-weight: 400;
 }
 
+.search-inputs {
+  margin: 10px 0 4px;
+}
+
 details {
   margin: 12px 0;
   border-block: 1px solid #cdd3c8;
@@ -157,6 +160,83 @@ summary {
 .hint {
   font-size: 12px;
   margin-top: -8px;
+}
+
+.job-selection {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  min-height: 36px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.job-selection:hover, .job-selection:focus-within {
+  background: #e8eee4;
+}
+
+.job-selection input {
+  width: auto;
+  margin: 0;
+  accent-color: #284e36;
+}
+
+#selectionBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+#selectionBar.has-selection {
+  position: sticky;
+  z-index: 1;
+  top: 8px;
+  padding: 10px;
+  border: 1px solid #bfcebf;
+  border-radius: 8px;
+  background: #f6f7f2;
+  box-shadow: 0 3px 10px rgb(32 43 37 / 10%);
+}
+
+html:has(#selectionBar.has-selection:not([hidden])) {
+  scroll-padding-block-start: 110px;
+}
+
+#selectedCount {
+  font-weight: 600;
+}
+
+#markDone {
+  padding: 8px 14px;
+  border-color: #a3343e;
+  background: #a3343e;
+  color: #fff;
+}
+
+#markDone:hover:enabled {
+  border-color: #84252e;
+  background: #84252e;
+}
+
+#markDone:focus-visible {
+  outline-color: #a3343e;
+}
+
+#markDone:disabled {
+  opacity: 1;
+  cursor: default;
+  border-color: #e2b9bd;
+  background: #f7e8e9;
+  color: #85434a;
+}
+
+.restore-job {
+  margin-top: 10px;
 }
 
 button, .apply {
@@ -245,6 +325,31 @@ footer button {
   font-variant-numeric: tabular-nums;
 }
 
+#outcomes {
+  font-size: 16px;
+}
+
+.search-details {
+  margin: 8px 0 0;
+  border-bottom: 0;
+  color: #526053;
+  font-size: 13px;
+}
+
+.search-details summary {
+  padding: 8px 0 0;
+}
+
+.search-details[open] p {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+#auditRows li {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
 nav {
   margin: 24px 0 20px;
   flex-wrap: wrap;
@@ -275,7 +380,17 @@ article {
   color: #365a40;
 }
 
-.meta, .reasons, .facts {
+h3.company {
+  font-weight: 700;
+}
+
+.job-role {
+  color: #526053;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.meta, .reasons, .resume-evidence, .facts {
   font-size: 13px;
 }
 
@@ -291,7 +406,7 @@ article {
   padding: 3px 7px;
 }
 
-.reasons {
+.reasons, .resume-evidence {
   margin-top: 8px;
 }
 

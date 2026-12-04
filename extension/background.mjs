@@ -1,21 +1,28 @@
-import {createRun, collectPage, pageCounts, pageOffset, readBoard, resolveSearchLinks, defaults, validateSettings} from './lib/search-session.mjs'
-import {checkPosting, shortlistRow, read, write, clearDatabase, allKeys, textDigest} from './lib/history.mjs'
+import {createRun, collectPage, pageCounts, readBoard, defaults, validateSettings} from './lib/search-session.mjs'
+import {checkPosting, shortlistRow, read, readMany, readAll, write, clearHistory, allKeys, textDigest} from './lib/history.mjs'
+import {readSerperPage} from './lib/serper.mjs'
+import {eligibilityExclusions, publicationCutoff} from './lib/postings.mjs'
 
 const storage = chrome.storage.local
 const own = chrome.runtime.getURL('')
 const busy = new Set()
 const storageCooldown = new Map()
+const trustedStorage = storage.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'})
 let chain = Promise.resolve()
+let discovering
 function serialized(action) {
   const next = chain.then(action)
   chain = next.catch(()=>{})
   return next
 }
 const visible = row => ['match','review'].includes(row?.disposition)
+const protectedExclusions = new Set(Object.values(eligibilityExclusions))
 const roleKey = run => run.settings.role.toLowerCase()
 const versionKey = (item, fingerprint) => [item.key,fingerprint]
 async function current() {
-  return (await storage.get('current')).current
+  const {current:saved} = await storage.get('current')
+  // IndexedDB can be ahead if the worker stopped while updating the mirror.
+  return saved ? (await read('runs',saved.id)) ?? saved : undefined
 }
 async function getRun(id) {
   const run = await current()
@@ -27,12 +34,11 @@ async function save(run) {
   if ((await current())?.id === run.id) await storage.set({current:run})
 }
 async function openResults(run) {
-  if (run.phase !== 'finished' || run.opened) return
+  if (run.opened) return
   const url = own+'results.html?runId='+encodeURIComponent(run.id)
   const tabs = await chrome.tabs.query({})
   if (!tabs.some(tab=>tab.url===url)) await chrome.tabs.create({url})
   run.opened = true
-  if (!pageCounts(run).pending) await write(forgetBoards(run))
   await save(run)
 }
 async function loadSettings() {
@@ -67,7 +73,7 @@ async function applyBoard(id,board,jobs,fetched) {
     const record = await checkPosting(item,jobs.get(item.key),old,Date.now())
     const changes = await rowChanges(run,item,record,entry,seen,settings)
     changes.push(['history',item.key,record ? {fingerprint:record.fingerprint,lastChecked:record.lastChecked} : undefined])
-    if (record && record.fingerprint !== prior?.fingerprint) changes.push(['versions',versionKey(item,record.fingerprint),record.facts])
+    if (record && record.facts !== old?.facts) changes.push(['versions',versionKey(item,record.fingerprint),record.facts])
     return changes
   }))
   const changes = batches.flat()
@@ -123,16 +129,129 @@ async function enqueue(run) {
   if (pageCounts(run).pending && !queue.includes(run.id)) await storage.set({queue:[...queue,run.id]})
   await pump()
 }
+async function finishDiscovery(run, status) {
+  run.phase = 'finished'
+  run.searchStatus = status
+  delete run.requestedSerperPage
+  await save(run)
+  if (!pageCounts(run).pending) await write(forgetBoards(run))
+  await enqueue(run)
+}
+async function beginPage(id) {
+  const run = await current()
+  if (run?.id !== id || run.phase !== 'collecting') return
+  const page = run.pages.length+1
+  const {serperKey} = await storage.get('serperKey')
+  if (!serperKey) {
+    await finishDiscovery(run,'Serper API key removed. Search stopped.')
+    return
+  }
+  // Record the request before contacting Serper so a restarted worker can
+  // preserve the partial run without repeating a possibly charged request.
+  run.requestedSerperPage = page
+  run.searchStatus = 'Searching Serper page '+page+' of '+run.pageLimit+'…'
+  await save(run)
+  return {page, query:run.query, serperKey}
+}
+async function completePage(id,page,result,error) {
+  const run = await current()
+  if (run?.id !== id || run.phase !== 'collecting' || run.requestedSerperPage !== page) return false
+  if (error) {
+    if (error.serperKeyError) run.serperKeyError = error.serperKeyError
+    await finishDiscovery(run,'Page '+page+': '+error.message+' Search stopped.')
+    return false
+  }
+
+  // Reuse exact-URL validation, deduplication and limits from normal collection.
+  // This URL identifies the page in storage only. Chrome never navigates to it.
+  const pageUrl = new URL('https://www.google.com/search')
+  pageUrl.searchParams.set('q',run.query)
+  pageUrl.searchParams.set('start',String((page-1)*10))
+  collectPage(run,null,pageUrl.href,result.links)
+  delete run.requestedSerperPage
+  if (result.credits !== null) run.serperCredits = (run.serperCredits ?? 0) + result.credits
+  const skipped = result.organic-result.links.length
+  run.skippedSearchResults = (run.skippedSearchResults ?? 0) + skipped
+  if (!result.organic) {
+    (run.emptySerperPages ??= []).push(page)
+  } else if (!result.links.length) {
+    (run.serperPagesWithoutAshbyLinks ??= []).push(page)
+  }
+  if (run.phase === 'finished' || page >= run.pageLimit) {
+    await finishDiscovery(run,'Serper search complete.')
+    return false
+  }
+  await save(run)
+  await enqueue(run)
+  return true
+}
+async function discover(id) {
+  for (;;) {
+    const next = await serialized(()=>beginPage(id))
+    if (!next) return
+    const {page, query, serperKey} = next
+    let result, error
+    try { result = await readSerperPage(query,page,serperKey) }
+    catch (failure) { error = failure }
+    if (!await serialized(()=>completePage(id,page,result,error))) return
+  }
+}
+function startDiscovery(id) {
+  discovering = id
+  discover(id).catch(console.error).finally(()=>{
+    if (discovering === id) discovering = undefined
+  })
+}
 async function snapshot(run,withRows=false) {
-  const settings=await loadSettings()
-  if (!run) return {phase:'idle',runId:null,settings,pages:0,collected:0,checked:0,pending:0,failed:0,incomplete:0,allMatches:[],newUpdated:[]}
-  const status={runId:run.id,settings:await runSettings(run),...pageCounts(run)}
+  if (!run) return {phase:'idle',runId:null,settings:await loadSettings(),resumeUsed:false,
+    pages:0,collected:0,checked:0,pending:0,failed:0,incomplete:0,allMatches:[],newUpdated:[],exclusions:{}}
+  const status={runId:run.id,settings:await runSettings(run),...pageCounts(run),
+    pageLimit:run.pageLimit ?? 10,searchStatus:run.searchStatus ?? '',serperKeyError:run.serperKeyError,
+    serperCredits:run.serperCredits ?? null,skippedSearchResults:run.skippedSearchResults ?? 0,
+    emptySerperPages:run.emptySerperPages ?? [],serperPagesWithoutAshbyLinks:run.serperPagesWithoutAshbyLinks ?? []}
   if (withRows) {
-    const entries=await Promise.all(Object.keys(run.items).map(key=>read('rows',[run.id,key])))
-    status.allMatches=entries.map(entry=>entry?.row).filter(visible).sort((a,b)=>b.score-a.score || a.title.localeCompare(b.title) || a.key.localeCompare(b.key))
+    status.query=run.query
+    status.resumeUsed=Boolean(status.settings.resume.trim())
+    const keys=Object.keys(run.items)
+    const [entries,done]=await Promise.all([
+      readMany('rows',keys.map(key=>[run.id,key])),readMany('doneJobs',keys),
+    ])
+    const activeRows=entries.flatMap((entry,index)=>entry?.row && !done[index] ? [entry.row] : [])
+    status.doneHidden=done.filter(Boolean).length
+    status.allMatches=activeRows.filter(visible).sort((a,b)=>b.score-a.score || a.title.localeCompare(b.title) || a.key.localeCompare(b.key))
     status.newUpdated=status.allMatches.filter(row=>row.change!=='Unchanged')
+    const excluded=activeRows.filter(row=>row.disposition==='excluded')
+    status.excluded=excluded.length
+    status.missing=entries.filter(entry=>entry && !entry.row).length
+    status.cutoff=publicationCutoff(run.settings,run.started)
+    status.auditRows=excluded.filter(row=>!row.reasons.some(reason=>protectedExclusions.has(reason)))
+      .sort((a,b)=>(Date.parse(b.publishedAt)||0)-(Date.parse(a.publishedAt)||0) || a.key.localeCompare(b.key))
+    status.exclusions={}
+    for (const row of excluded) {
+      for (const reason of row.reasons) status.exclusions[reason]=(status.exclusions[reason] ?? 0)+1
+    }
   }
   return status
+}
+async function markDone(run,keys) {
+  if (!Array.isArray(keys) || !keys.length || keys.length>100
+      || keys.some(key=>typeof key!=='string' || !Object.hasOwn(run.items,key))) {
+    throw Error('Select postings from this shortlist.')
+  }
+  const selected=[...new Set(keys)]
+  const [entries,done]=await Promise.all([
+    readMany('rows',selected.map(key=>[run.id,key])),readMany('doneJobs',selected),
+  ])
+  const doneAt=Date.now()
+  const changes=[]
+  for (const [index,key] of selected.entries()) {
+    const row=entries[index]?.row
+    if (done[index] || !visible(row)) continue
+    const {title,company}=row
+    changes.push(['doneJobs',key,{key,title,company,url:run.items[key].url,doneAt}])
+  }
+  await write(changes)
+  return {count:changes.length}
 }
 async function reevaluate(run,settings) {
   if (roleKey(run)!==settings.role.toLowerCase()) throw Error('Start a new search to change the role.')
@@ -150,49 +269,52 @@ async function reevaluate(run,settings) {
   await save(run)
 }
 async function command(message,sender) {
+  await trustedStorage
   const {type,runId}=message
   const trusted=sender.url===own+'popup.html' || sender.url?.split('?')[0]===own+'results.html'
-  if (!trusted) {
-    if (!['pageStatus','collectPage','finish'].includes(type) || sender.frameId!==0) throw Error('Unregistered search page.')
-    const run=await current()
-    if (!run || sender.url!==message.pageUrl) throw Error('Unregistered search page.')
-    pageOffset(run,sender.tab?.id,message.pageUrl)
-    if (type==='pageStatus') return pageCounts(run)
-    if (type==='finish') run.phase='finished'
-    let counts=pageCounts(run)
-    if (type==='collectPage' && run.phase==='collecting') {
-      const {links,unresolved}=await resolveSearchLinks(message.links)
-      if (!links.length && unresolved) throw Error('Google links could not be opened. Retry this page before continuing.')
-      counts={...collectPage(run,sender.tab.id,message.pageUrl,links),unresolved}
-    }
-    await save(run)
-    await enqueue(run)
-    await openResults(run)
-    return counts
+  if (!trusted) throw Error('Unregistered extension page.')
+  if (type==='getSettings') {
+    const {serperKey, pageLimit=2}=await storage.get(['serperKey','pageLimit'])
+    return {settings:await loadSettings(),hasSerperKey:!!serperKey,pageLimit}
   }
-  if (type==='getSettings') return {settings:await loadSettings()}
+  if (type==='clearSerperKey') {
+    await storage.remove('serperKey')
+    const run=await current()
+    if (run?.phase==='collecting') await finishDiscovery(run,'Serper API key removed. Search stopped.')
+    return {ok:true}
+  }
   if (type==='start') {
     const settings=validateSettings(message.settings)
+    const pageLimit=message.pageLimit ?? 2
+    if (!Number.isInteger(pageLimit) || pageLimit<1 || pageLimit>10) throw Error('Search 1 to 10 pages.')
+    const entered=message.serperKey
+    if (entered!==undefined && typeof entered!=='string') throw Error('Enter a valid Serper API key.')
+    const key=entered?.trim() || (await storage.get('serperKey')).serperKey
+    if (!key) throw Error('Enter your Serper API key.')
+    if (key.length>512 || !/^[!-~]+$/.test(key)) throw Error('Enter a valid Serper API key.')
     const previous=await current()
-    if (previous?.phase==='collecting') {
-      previous.phase='finished'
-      await save(previous)
-      await openResults(previous)
-    }
-    const tab=await chrome.tabs.create({url:'about:blank'})
-    const run=createRun(crypto.randomUUID(),settings,tab.id)
+    if (previous?.phase==='collecting') throw Error('A Serper search is already running.')
+    const run={...createRun(crypto.randomUUID(),settings,null),pageLimit,searchStatus:'Starting Serper search…'}
     await saveResume(run,settings.resume)
     await write([['runs',run.id,run]])
-    await storage.set({settings,current:run})
-    const url=new URL('https://www.google.com/search')
-    url.searchParams.set('q',run.query)
-    await chrome.tabs.update(tab.id,{url:url.href})
+    await storage.set({settings,current:run,serperKey:key,pageLimit})
+    await openResults(run)
+    startDiscovery(run.id)
     return {runId:run.id}
   }
   if (type==='clearHistory') {
-    await clearDatabase()
+    await clearHistory()
     await storage.remove(['queue','current'])
     storageCooldown.clear()
+    return {ok:true}
+  }
+  if (type==='getDoneJobs') {
+    const jobs=await readAll('doneJobs')
+    return {jobs:jobs.sort((a,b)=>b.doneAt-a.doneAt || a.title.localeCompare(b.title) || a.key.localeCompare(b.key))}
+  }
+  if (type==='restoreDone') {
+    if (typeof message.key!=='string' || !message.key) throw Error('Select a done posting.')
+    await write([['doneJobs',message.key]])
     return {ok:true}
   }
   if (type==='clearResume') {
@@ -208,28 +330,12 @@ async function command(message,sender) {
   const run=await getRun(runId)
   if (type==='getStatus' || type==='getResults') return snapshot(run,type==='getResults')
   if (!run) throw Error('Search not found.')
-  if (type==='resumeSearch') {
-    if (run.phase !== 'collecting') throw Error('This search has finished.')
-    const url = new URL('https://www.google.com/search')
-    url.searchParams.set('q',run.query)
-    const lastPage = run.pages.at(-1)
-    if (lastPage) url.searchParams.set('start',String(lastPage))
-    let tab = await chrome.tabs.get(run.tabId).catch(()=>null)
-    if (!tab) {
-      tab = await chrome.tabs.create({url:'about:blank'})
-      run.tabId = tab.id
-      await save(run)
-    }
-    // A user may have navigated elsewhere in the dedicated tab.
-    const onSearch = await chrome.tabs.sendMessage(tab.id,{type:'currentSearchUrl'}).catch(()=>null)
-    let valid = false
-    try { pageOffset(run,tab.id,onSearch); valid=true } catch {}
-    await chrome.tabs.update(tab.id,valid ? {active:true} : {active:true,url:url.href})
-    await chrome.windows.update(tab.windowId,{focused:true})
+  if (type==='markDone') return markDone(run,message.keys)
+  if (type==='finish') {
+    if (run.phase==='collecting') await finishDiscovery(run,'Search stopped.')
     return snapshot(run)
   }
-  if (type==='finish') run.phase='finished'
-  else if (type==='retryFailures') {
+  if (type==='retryFailures') {
     const failedBoards = new Set()
     for (const item of Object.values(run.items)) {
       if (item.status !== 'failed') continue
@@ -253,11 +359,17 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   return true
 })
 async function wake() {
+  await trustedStorage
   const run=await current()
-  if (run) {await openResults(run); await enqueue(run)}
+  if (run) {
+    if (run.phase==='collecting' && discovering!==run.id) {
+      await finishDiscovery(run,'Search was interrupted. Collected postings are still available.')
+    }
+    await openResults(run)
+    await enqueue(run)
+  }
   else await pump()
 }
 chrome.alarms.onAlarm.addListener(()=>serialized(wake).catch(console.error))
 chrome.alarms.create('resume-board-checks',{periodInMinutes:1})
-storage.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'}).catch(console.error)
 serialized(wake).catch(console.error)
