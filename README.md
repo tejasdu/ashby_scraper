@@ -18,7 +18,7 @@ After updating the repository, click **Reload** on the extension card in `chrome
 ## Run a search
 
 1. Enter a job title such as **Forward Deployed Engineer**, your Serper key, and a page limit from 1 to 10.
-2. Under **Search preferences**, set the posting age and preferred annual base pay. The defaults are **30 days** and **$75,000–$100,000**. Paste optional resume text to rank matches by shared keywords.
+2. Under **Search preferences**, set the posting age and preferred annual base pay. Paste optional resume text to rank matches by shared keywords.
 3. Click **Start search**. The shortlist opens automatically and updates as postings are checked.
 
 The extension builds a query such as `site:jobs.ashbyhq.com "Forward Deployed Engineer" after:2026-11-03`. It calculates the `after:` date from **Posted within (days)** when the search starts and verifies each posting's actual publication timestamp against Ashby.
