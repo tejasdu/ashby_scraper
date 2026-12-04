@@ -2,6 +2,10 @@
 
 Ashby Job Shortlist is a Chrome extension for finding U.S. job postings on Ashby. It uses Serper to discover links through Google, checks the exact postings on Ashby's public job boards, and builds a shortlist you can review in Chrome.
 
+## Demo
+
+[![Watch a 35-second captioned demo of Ashby Job Shortlist](media/ashby-shortlist-poster.jpg)](media/ashby-shortlist-demo.mp4)
+
 ## Install
 
 1. Get a [Serper API key](https://serper.dev/).
